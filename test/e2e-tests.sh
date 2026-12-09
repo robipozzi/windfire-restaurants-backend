@@ -6,21 +6,22 @@
 # MongoDB database the backend under test is connected to: the dev cluster for dev, the PROD data for prod.
 #
 # Configuration (environment variables, defaults from setenv.sh):
-#   WF_ENV               environment under test: dev, prod or test (dev)
-#                          prod = Raspberry deployment, no Spring profile: Swagger must be private
+#   WF_ENV               environment under test: dev or prod (dev)
+#                          prod = Raspberry deployment, no Spring profile: Swagger must be private;
+#                                 users log in to the production realm windfire
 #                          dev  = local backend with the dev profile (started by ../run-tests.sh, or by
-#                                 start-windfire-restaurants-backend.sh): Swagger must be public
-#                          test = not configured yet: the live tests are skipped (fail with WF_STRICT=true)
-#                                 unless WF_BASE_URL is set, in which case it is tested like prod
+#                                 start-windfire-restaurants-backend.sh): Swagger must be public;
+#                                 users log in to the development realm windfire-dev
 #   WF_CONFIRM_PROD      yes → prod runs without asking; otherwise prod asks to type "prod" before any test,
 #                          and without a terminal a prod run is refused unless this is yes
-#   WF_BASE_URL          backend base URL                  (prod: https://raspberry02:8081, dev: https://localhost:8081, test: none)
+#   WF_BASE_URL          backend base URL                  (prod: https://raspberry02:8081, dev: https://localhost:8081)
 #                          with WF_ENV=dev it must point at localhost: a dev run never writes to the Raspberry
 #   WF_CACERT            Windfire Root CA for the backend  ($DEFAULT_ROOT_CA_TRUSTSTORE_DIR/$DEFAULT_ROOT_CA_CERTIFICATE)
 #   WF_KEYCLOAK_URL      Keycloak base URL                 (https://raspberry01:8443)
-#   WF_KEYCLOAK_ISSUER_URL Keycloak base URL in the token iss ($WF_KEYCLOAK_URL; e.g. https://auth.windfire.cc)
+#   WF_KEYCLOAK_ISSUER_URL Keycloak base URL in the token iss (prod: $PUBLIC_KEYCLOAK_ISSUER_URL, i.e. https://auth.windfire.cc;
+#                          dev: $WF_KEYCLOAK_URL, windfire-dev has its Frontend URL pinned to the LAN)
 #   WF_KEYCLOAK_CACERT   Keycloak Root CA                  ($DEFAULT_KEYCLOAK_TRUSTSTORE_DIR/$DEFAULT_KEYCLOAK_ROOT_CA_CERTIFICATE)
-#   WF_REALM             Keycloak realm                    (windfire)
+#   WF_REALM             Keycloak realm                    (prod: windfire, dev: $DEFAULT_KEYCLOAK_REALM, i.e. windfire-dev)
 #   WF_CLIENT_ID         Keycloak client used for login    (windfire-restaurants)
 #                          a confidential client with Direct access grants On, dedicated to these tests;
 #                          NOT windfire: that is the React SPA's client (Authorization Code + PKCE),
@@ -44,32 +45,33 @@ source ../setenv.sh
 ######################################
 SCRIPT=e2e-tests.sh
 WF_ENV=${WF_ENV:-dev}
+WF_KEYCLOAK_URL=${WF_KEYCLOAK_URL:-https://$DEFAULT_KEYCLOAK_HOST:$DEFAULT_KEYCLOAK_PORT}
 case $WF_ENV in
-	# Raspberry deployment: allowed origin from deployment/raspberry/conf/config.yml
+	# Raspberry deployment: allowed origin from deployment/raspberry/conf/config.yml;
+	# production realm, whose tokens carry Keycloak's public hostname in iss
 	prod)  DEFAULT_BASE_URL=https://$DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT
 	       DEFAULT_ALLOWED_ORIGIN=https://raspberry01:8445
+	       DEFAULT_REALM=windfire
+	       DEFAULT_ISSUER_URL=$PUBLIC_KEYCLOAK_ISSUER_URL
 	       SWAGGER_PUBLIC=false
 		;;
-	# Local backend: allowed origins are DEFAULT_CORS_ALLOWED_ORIGINS from setenv.sh
+	# Local backend: allowed origins are DEFAULT_CORS_ALLOWED_ORIGINS from setenv.sh;
+	# development realm, whose Frontend URL is pinned to the LAN, so iss is the LAN URL
 	dev)   DEFAULT_BASE_URL=https://localhost:$DEFAULT_APPLICATION_SERVER_PORT
 	       DEFAULT_ALLOWED_ORIGIN=https://localhost
+	       DEFAULT_REALM=$DEFAULT_KEYCLOAK_REALM
+	       DEFAULT_ISSUER_URL=$WF_KEYCLOAK_URL
 	       SWAGGER_PUBLIC=true
 		;;
-	# Not configured yet: no default backend; with WF_BASE_URL set it is tested like prod
-	test)  DEFAULT_BASE_URL=
-	       DEFAULT_ALLOWED_ORIGIN=
-	       SWAGGER_PUBLIC=false
-		;;
-	*)     echo "${red}WF_ENV must be prod, dev or test, not '$WF_ENV'${end}"
+	*)     echo "${red}WF_ENV must be prod or dev, not '$WF_ENV'${end}"
 	       exit 2
 		;;
 esac
 WF_BASE_URL=${WF_BASE_URL:-$DEFAULT_BASE_URL}
 WF_CACERT=${WF_CACERT:-$DEFAULT_ROOT_CA_TRUSTSTORE_DIR/$DEFAULT_ROOT_CA_CERTIFICATE}
-WF_KEYCLOAK_URL=${WF_KEYCLOAK_URL:-https://$DEFAULT_KEYCLOAK_HOST:$DEFAULT_KEYCLOAK_PORT}
-WF_KEYCLOAK_ISSUER_URL=${WF_KEYCLOAK_ISSUER_URL:-$WF_KEYCLOAK_URL}
+WF_KEYCLOAK_ISSUER_URL=${WF_KEYCLOAK_ISSUER_URL:-$DEFAULT_ISSUER_URL}
 WF_KEYCLOAK_CACERT=${WF_KEYCLOAK_CACERT:-$DEFAULT_KEYCLOAK_TRUSTSTORE_DIR/$DEFAULT_KEYCLOAK_ROOT_CA_CERTIFICATE}
-WF_REALM=${WF_REALM:-windfire}
+WF_REALM=${WF_REALM:-$DEFAULT_REALM}
 WF_CLIENT_ID=${WF_CLIENT_ID:-windfire-restaurants}
 WF_API_CLIENT_ID=${WF_API_CLIENT_ID:-windfire-restaurants-api}
 WF_WRITER_USER=${WF_WRITER_USER:-windfire-writer}
@@ -105,13 +107,6 @@ main()
 {
 	trap cleanup EXIT
 	mkdir -p "$(dirname "$WF_RESULTS_FILE")"
-	if [ -z "$WF_BASE_URL" ]; then
-		echo "${blu}Env      : $WF_ENV (not configured)${end}"
-		area "Live API [$WF_ENV] · Environment"
-		runTest "Environment is configured" \
-			"Check that the $WF_ENV environment has a backend to test (WF_BASE_URL)" testEnvConfigured
-		exit 0
-	fi
 	if [ "$WF_STRICT" == "true" ]; then
 		echo "${blu}Env      : $WF_ENV (strict: tests that cannot run for missing credentials fail)${end}"
 	else
@@ -495,13 +490,6 @@ restaurantJson()
 		address: {zipCode: "28040", city: "Lesa", street: "Viale Vittorio Veneto, 2", province: "NO", region: "Piemonte", country: "Italia"},
 		cuisine: "E2E test", phone: "0321000000", mobile: "3330000000", email: "e2e@example.com", website: $website
 	} + (if $id == "" then {} else {id: $id} end)'
-}
-
-# Only reached when WF_BASE_URL is empty: the environment has no backend to test yet (3 = not verified)
-testEnvConfigured()
-{
-	RESULT_MESSAGE="the $WF_ENV environment is not configured yet: set WF_BASE_URL (and WF_ALLOWED_ORIGIN) to test it"
-	return 3
 }
 
 testTls()
