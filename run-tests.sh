@@ -67,12 +67,13 @@ printHelp()
 	echo "                          and the live end-to-end tests on it; without a terminal (CI, pipes) JUnit tests only"
 	echo "  --e2e                   JUnit tests, then the live end-to-end tests (test/e2e-tests.sh)"
 	echo "  --e2e-only              only the live end-to-end tests"
-	echo "  --env <dev|test|prod>   environment the live tests run against (implies --e2e; asked for if not given,"
+	echo "  --env <dev|prod>        environment the live tests run against (implies --e2e; asked for if not given,"
 	echo "                          dev without a terminal):"
 	echo "                            dev  = local backend (localhost:$DEFAULT_APPLICATION_SERVER_PORT, dev profile, Swagger public), started in"
-	echo "                                   background and stopped at the end, unless one is already running"
-	echo "                            test = not configured yet: live tests skipped (set WF_BASE_URL to test a server)"
+	echo "                                   background and stopped at the end, unless one is already running;"
+	echo "                                   users log in to the Keycloak realm $DEFAULT_KEYCLOAK_REALM"
 	echo "                            prod = Raspberry deployment ($DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT, no profile, Swagger private);"
+	echo "                                   users log in to the Keycloak realm windfire;"
 	echo "                                   only when chosen explicitly, and after typing \"prod\" to confirm"
 	echo "                                   (without a terminal: WF_CONFIRM_PROD=yes)"
 	echo "  --no-start              dev: never start the backend, fail if none is running"
@@ -96,7 +97,8 @@ printHelp()
 	echo "The dev backend is started from $BACKEND_JAR (rebuilt if older than the sources) with:"
 	echo "  WF_MONGODB_PASSWORD      MongoDB dev password (prompted if unset and a terminal is attached)"
 	echo "  WF_KEYCLOAK_HOST/PORT    Keycloak the backend trusts ($DEFAULT_KEYCLOAK_HOST:$DEFAULT_KEYCLOAK_PORT)"
-	echo "  WF_KEYCLOAK_ISSUER_URL   Keycloak base URL in the token iss, e.g. https://auth.windfire.cc (https://WF_KEYCLOAK_HOST:PORT)"
+	echo "  WF_REALM                 Keycloak realm the backend trusts and the tests log in to ($DEFAULT_KEYCLOAK_REALM)"
+	echo "  WF_KEYCLOAK_ISSUER_URL   Keycloak base URL in the token iss (https://WF_KEYCLOAK_HOST:PORT, the LAN URL of $DEFAULT_KEYCLOAK_REALM)"
 	echo "  WF_BACKEND_START_TIMEOUT seconds to wait for it to answer (120); its output goes to $BACKEND_LOG"
 	echo
 	echo "Exit code: 0 all passed, 1 some test failed, 2 the tests could not run (missing tool, build error)."
@@ -138,8 +140,8 @@ parseArgs()
 		esac
 		shift
 	done
-	if [ -n "$TEST_ENV" ] && [ "$TEST_ENV" != "prod" ] && [ "$TEST_ENV" != "dev" ] && [ "$TEST_ENV" != "test" ]; then
-		echo "${red}--env must be dev, test or prod, not '$TEST_ENV'${end}"
+	if [ -n "$TEST_ENV" ] && [ "$TEST_ENV" != "prod" ] && [ "$TEST_ENV" != "dev" ]; then
+		echo "${red}--env must be dev or prod, not '$TEST_ENV'${end}"
 		exit 2
 	fi
 }
@@ -188,17 +190,15 @@ selectEnvironment()
 {
 	local selection
 	echo "${cyn}Select the environment the live tests run against :${end}"
-	echo "${cyn}1. Development${end} (local backend on localhost:$DEFAULT_APPLICATION_SERVER_PORT, started automatically)"
-	echo "${cyn}2. Test${end} (not configured yet: live tests skipped)"
-	echo "${cyn}3. Production${end} (Raspberry deployment $DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT)"
+	echo "${cyn}1. Development${end} (local backend on localhost:$DEFAULT_APPLICATION_SERVER_PORT, started automatically; realm $DEFAULT_KEYCLOAK_REALM)"
+	echo "${cyn}2. Production${end} (Raspberry deployment $DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT; realm windfire)"
 	if ! read -r selection; then
 		echo "${red}No environment selected${end}"
 		exit 2
 	fi
 	case $selection in
 		1)  TEST_ENV=dev ;;
-		2)  TEST_ENV=test ;;
-		3)  TEST_ENV=prod ;;
+		2)  TEST_ENV=prod ;;
 		*)  echo "${red}No valid option selected${end}"
 		    selectEnvironment ;;
 	esac
@@ -249,9 +249,11 @@ printPlan()
 				else
 					echo "${blu}    Backend: $BACKEND_URL, started in background unless already running$( [ "$KEEP_BACKEND" == "true" ] && echo ", kept running afterwards" || echo ", stopped afterwards")${end}"
 				fi
+				echo "${blu}    Keycloak realm: ${WF_REALM:-$DEFAULT_KEYCLOAK_REALM}${end}"
 				;;
-			test)  echo "${blu}    Backend: ${WF_BASE_URL:-not configured, live tests skipped}${end}" ;;
-			prod)  echo "${blu}    Backend: ${WF_BASE_URL:-Raspberry deployment https://$DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT}${end}" ;;
+			prod)  echo "${blu}    Backend: ${WF_BASE_URL:-Raspberry deployment https://$DEFAULT_APPLICATION_SERVER_HOST:$DEFAULT_APPLICATION_SERVER_PORT}${end}"
+			       echo "${blu}    Keycloak realm: ${WF_REALM:-windfire}${end}"
+				;;
 		esac
 	fi
 }
@@ -323,6 +325,7 @@ startBackend()
 	echo "${grn}Starting the backend in background (dev profile, log: $BACKEND_LOG) ...${end}"
 	KEYCLOAK_SERVER=${WF_KEYCLOAK_HOST:-$DEFAULT_KEYCLOAK_HOST} \
 	KEYCLOAK_SERVER_PORT=${WF_KEYCLOAK_PORT:-$DEFAULT_KEYCLOAK_PORT} \
+	KEYCLOAK_REALM=${WF_REALM:-$DEFAULT_KEYCLOAK_REALM} \
 	KEYCLOAK_ISSUER_URL=${WF_KEYCLOAK_ISSUER_URL:-https://${WF_KEYCLOAK_HOST:-$DEFAULT_KEYCLOAK_HOST}:${WF_KEYCLOAK_PORT:-$DEFAULT_KEYCLOAK_PORT}} \
 	CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-$DEFAULT_CORS_ALLOWED_ORIGINS} \
 	HOME_DIR=$HOME \

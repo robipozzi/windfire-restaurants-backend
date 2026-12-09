@@ -479,7 +479,7 @@ If Keycloak advertises a public hostname, set `KEYCLOAK_ISSUER_URL` to that base
 does and whether it passed, then a summary per area with pass/fail/skip counts and the list of failures.
 
 ```
-./run-tests.sh                  # asks for the environment (dev/test/prod), then JUnit + live tests on it
+./run-tests.sh                  # asks for the environment (dev/prod), then JUnit + live tests on it
 ./run-tests.sh --only Security  # only the JUnit classes whose name contains "Security"
 ./run-tests.sh --e2e            # JUnit tests, then the live end-to-end tests (asks for the environment)
 ./run-tests.sh --e2e-only       # only the live end-to-end tests (asks for the environment)
@@ -491,11 +491,13 @@ does and whether it passed, then a summary per area with pass/fail/skip counts a
 without a terminal (CI, pipes) a run with no options runs the JUnit tests only, and `--e2e` targets `dev`.
 `prod` asks you to type `prod` before any test runs (see below).
 
-| | `dev` | `test` | `prod` |
-|---|---|---|---|
-| Backend | `https://localhost:8081`, `dev` profile, **started and stopped by the script** | not configured yet: live tests skipped (set `WF_BASE_URL` to test a server) | `https://raspberry02:8081` (deployed, no Spring profile) |
-| CORS origin tested | `https://localhost` | `WF_ALLOWED_ORIGIN` | `https://raspberry01:8445` |
-| Swagger | API docs and Swagger UI must be public | must require a token | must require a token |
+| | `dev` | `prod` |
+|---|---|---|
+| Backend | `https://localhost:8081`, `dev` profile, **started and stopped by the script** | `https://raspberry02:8081` (deployed, no Spring profile) |
+| Keycloak realm (`WF_REALM`) | `windfire-dev` (development realm) | `windfire` (production realm) |
+| Token issuer expected | `https://raspberry01:8443/realms/windfire-dev` (LAN URL) | `https://auth.windfire.cc/realms/windfire` (public hostname) |
+| CORS origin tested | `https://localhost` | `https://raspberry01:8445` |
+| Swagger | API docs and Swagger UI must be public | must require a token |
 
 On `dev`, if a backend already answers on `https://localhost:8081` it is used and left running. Otherwise the script
 packages `target/windfire-restaurants-backend-0.0.1-SNAPSHOT.jar` if it is missing or older than the sources,
@@ -505,12 +507,14 @@ starts it in background with the same settings as
 interrupted), stops **only the process it started**. Its settings:
 - `WF_MONGODB_PASSWORD` - MongoDB dev password, prompted if unset and a terminal is attached
 - `WF_KEYCLOAK_HOST` / `WF_KEYCLOAK_PORT` - Keycloak the backend trusts (default `raspberry01:8443`)
-- `WF_KEYCLOAK_ISSUER_URL` - Keycloak base URL in the token `iss`, without `/realms/windfire` (default `https://WF_KEYCLOAK_HOST:WF_KEYCLOAK_PORT`;
-  `https://auth.windfire.cc` once Keycloak has its public hostname). It sets the dev backend's `KEYCLOAK_ISSUER_URL` and the issuer the e2e tests expect
+- `WF_REALM` - realm the backend trusts and the tests log in to (default `windfire-dev`)
+- `WF_KEYCLOAK_ISSUER_URL` - Keycloak base URL in the token `iss`, without `/realms/<realm>` (default for dev
+  `https://WF_KEYCLOAK_HOST:WF_KEYCLOAK_PORT`, the LAN URL `windfire-dev` is pinned to; for prod `https://auth.windfire.cc`).
+  It sets the dev backend's `KEYCLOAK_ISSUER_URL` and the issuer the e2e tests expect
 - `WF_BACKEND_START_TIMEOUT` - seconds to wait for it to answer (default 120)
 - `--no-start` never starts it (fails if none is running); `--keep-backend` leaves it running after the tests.
 
-Keycloak and the Windfire Root CA are the same for every environment. If the backend cannot be reached, the
+The Keycloak server and the Windfire Root CA are the same for every environment; only the realm differs (`windfire-dev` for dev, `windfire` for prod). If the backend cannot be reached, the
 first test fails with the reason and the remaining live tests are skipped.
 
 Exit code is 0 when everything passed, 1 when a test failed and 2 when the tests could not run (missing tool,
@@ -552,7 +556,8 @@ The tests log in with the Resource Owner Password grant (`grant_type=password`).
 **`windfire-restaurants`**, and not `windfire`. `windfire` is the React SPA's public client: it uses Authorization Code + PKCE
 and has **Direct access grants Off**, so password logins on it are refused with `unauthorized_client`. Turning that
 setting back on would allow password logins on a public browser client again. `windfire-restaurants` already exists
-in realm `windfire` (it was a public client nothing used); it is made confidential for the tests. Configure it as follows:
+in realm `windfire` (it was a public client nothing used); it is made confidential for the tests. The same client must
+also exist in realm `windfire-dev`, configured the same way, for the dev runs; each realm has its own secret. Configure it as follows:
 
 | Setting | Value |
 |---|---|
@@ -567,7 +572,7 @@ in realm `windfire` (it was a public client nothing used); it is made confidenti
   shared client scope, assign that scope instead. Without it the tests fail with "aud lacks windfire-restaurants-api".
 - **Roles**: nothing to add. `resource_access.windfire-restaurants-api.roles` comes from the users' role mappings,
   through the default `roles` client scope.
-- **Secret**: copy it from the *Credentials* tab and pass it as **`WF_CLIENT_SECRET`**, or type it when prompted.
+- **Secret**: copy it from the *Credentials* tab and pass it as **`WF_CLIENT_SECRET`** (the secret of the realm under test), or type it when prompted.
   Never store it in the repository.
 
 To use another client, set `WF_CLIENT_ID` (and `WF_CLIENT_SECRET` if it is confidential).
@@ -579,14 +584,16 @@ To use another client, set `WF_CLIENT_ID` (and `WF_CLIENT_SECRET` if it is confi
   - Command line, with `kcadm.sh` logged in to the realm's Keycloak:
 
     ```
-    ID=$(kcadm.sh get clients -r windfire -q clientId=windfire-restaurants --fields id --format csv --noquotes)
-    kcadm.sh update clients/$ID -r windfire -s enabled=true    # before the run
-    kcadm.sh update clients/$ID -r windfire -s enabled=false   # after the run
+    REALM=windfire-dev   # realm under test: windfire-dev for dev, windfire for prod
+    ID=$(kcadm.sh get clients -r $REALM -q clientId=windfire-restaurants --fields id --format csv --noquotes)
+    kcadm.sh update clients/$ID -r $REALM -s enabled=true    # before the run
+    kcadm.sh update clients/$ID -r $REALM -s enabled=false   # after the run
     ```
 
   A run against the disabled client fails at the first login and the message says that the client may be disabled.
 
-**Test users.** The tests log in as three users of realm `windfire`. Each one has its client roles on
+**Test users.** The tests log in as three users of the realm under test (`windfire-dev` for dev, `windfire` for
+prod), which must exist in both realms. Each one has its client roles on
 `windfire-restaurants-api`. Pass their passwords as `WF_READER_PASSWORD`, `WF_WRITER_PASSWORD` and
 `WF_NOROLE_PASSWORD`, or type them when prompted:
 
@@ -612,7 +619,7 @@ environment under test**; if a run is interrupted, whatever it created is delete
 writes to (and cleans up in) the production data. So the tests are safe by default:
 
 - **dev is the default** environment, in `run-tests.sh` (also without a terminal) and in `test/e2e-tests.sh`.
-- **prod must be chosen explicitly**, with `--env prod`, `WF_ENV=prod` or option 3 of the menu. Before any test runs,
+- **prod must be chosen explicitly**, with `--env prod`, `WF_ENV=prod` or option 2 of the menu. Before any test runs,
   you must then type `prod` to confirm. Without a terminal (CI, pipes) a prod run is refused unless
   `WF_CONFIRM_PROD=yes` is set.
 - **a dev run never writes to a deployed backend**: if `WF_BASE_URL` does not point at localhost, the run stops with
