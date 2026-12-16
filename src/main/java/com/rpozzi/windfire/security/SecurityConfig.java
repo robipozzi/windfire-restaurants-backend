@@ -65,6 +65,7 @@ public class SecurityConfig {
 				authorize
 					.requestMatchers(HttpMethod.GET, "/restaurants/**").hasAnyRole("restaurants-reader", "restaurants-writer")
 					.requestMatchers(HttpMethod.POST, "/restaurants/**").hasRole("restaurants-writer")
+					.requestMatchers(HttpMethod.PUT, "/restaurants/**").hasRole("restaurants-writer")
 					.requestMatchers(HttpMethod.DELETE, "/restaurants/**").hasRole("restaurants-writer")
 					.anyRequest().authenticated();
 			})
@@ -131,7 +132,7 @@ public class SecurityConfig {
 	CorsConfigurationSource corsConfigurationSource() {
 		CorsConfiguration configuration = new CorsConfiguration();
 		configuration.setAllowedOrigins(allowedOrigins.stream().filter(StringUtils::hasText).toList());
-		configuration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
 		configuration.setAllowCredentials(false);
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
