@@ -160,12 +160,18 @@ main()
 		"POST {id: <created id>, name: $CREATED_NAME-copy} → 200 with a DIFFERENT id, the original keeps its name; the copy is deleted" testNoOverwrite
 	runTest "Invalid restaurant is not stored" \
 		"POST {name: $CREATED_NAME-invalid, website: javascript:alert(1)} → 400 validation_failed, and no document with that name in the list" testInvalidNotStored
+	runTest "Reader cannot update" \
+		"PUT /restaurants/{created id} with the reader token → 403, the restaurant keeps its name" testReaderCannotUpdate
+	runTest "Writer updates the restaurant" \
+		"PUT /restaurants/{created id} {name: $CREATED_NAME-updated} with the writer token → 200 with the same id, then GET the id → the new name" testWriterUpdate
 	runTest "Reader cannot delete" \
 		"DELETE /restaurants/{created id} with the reader token → 403, the restaurant is still there" testReaderCannotDelete
 	runTest "Writer deletes the restaurant" \
 		"DELETE /restaurants/{created id} with the writer token → 200, then GET the id → 404 and the id is gone from the list" testWriterDelete
 	runTest "Unknown id is not found" \
 		"GET /restaurants/e2e-no-such-id with the reader token → 404 {error: not_found}" testUnknownId
+	runTest "Updating an unknown id is not found" \
+		"PUT /restaurants/e2e-no-such-id with the writer token → 404 {error: not_found}, nothing is created" testUpdateUnknown
 	runTest "Deleting an unknown id is not found" \
 		"DELETE /restaurants/e2e-no-such-id with the writer token → 404 {error: not_found}" testDeleteUnknown
 
@@ -699,6 +705,27 @@ testInvalidNotStored()
 	fi
 }
 
+testReaderCannotUpdate()
+{
+	requireCreated || return
+	requireReader || return
+	http PUT "/restaurants/$CREATED_ID" -H "Authorization: Bearer $READER_TOKEN" -H "Content-Type: application/json" \
+		-d "$(restaurantJson "$CREATED_NAME-reader")"
+	expectStatus 403 || return
+	http GET "/restaurants/$CREATED_ID" -H "Authorization: Bearer $READER_TOKEN"
+	expectStatus 200 && expectJson .name "$CREATED_NAME"
+}
+
+testWriterUpdate()
+{
+	requireCreated || return
+	http PUT "/restaurants/$CREATED_ID" -H "Authorization: Bearer $WRITER_TOKEN" -H "Content-Type: application/json" \
+		-d "$(restaurantJson "$CREATED_NAME-updated")"
+	expectStatus 200 && expectJson .id "$CREATED_ID" || return
+	http GET "/restaurants/$CREATED_ID" -H "Authorization: Bearer $WRITER_TOKEN"
+	expectStatus 200 && expectJson .name "$CREATED_NAME-updated"
+}
+
 testReaderCannotDelete()
 {
 	requireCreated || return
@@ -731,6 +758,18 @@ testUnknownId()
 {
 	requireReader || return
 	http GET /restaurants/e2e-no-such-id -H "Authorization: Bearer $READER_TOKEN"
+	expectStatus 404 && expectJson .error not_found
+}
+
+testUpdateUnknown()
+{
+	requireWriter || return
+	http PUT /restaurants/e2e-no-such-id -H "Authorization: Bearer $WRITER_TOKEN" -H "Content-Type: application/json" \
+		-d "$(restaurantJson "$CREATED_NAME-unknown")"
+	if [ "$HTTP_STATUS" == "200" ]; then
+		# The update inserted a document: do not leave it behind
+		trackCreated "$(echo "$HTTP_BODY" | jq -r '.id // empty')"
+	fi
 	expectStatus 404 && expectJson .error not_found
 }
 
