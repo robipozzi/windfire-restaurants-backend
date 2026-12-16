@@ -3,6 +3,7 @@ package com.rpozzi.windfire.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -260,6 +262,18 @@ class SecurityConfigTest {
 		}
 
 		@Test
+		@DisplayName("Reader cannot PUT")
+		@Does("PUT /restaurants/1 with a restaurants-reader token → 403, service never called")
+		void readerCannotPut() throws Exception {
+			mockMvc.perform(put("/restaurants/1").with(tokenWithRole("restaurants-reader")).with(csrf())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(RESTAURANT_JSON))
+					.andExpect(status().isForbidden());
+
+			verify(restaurantService, never()).updateRestaurant(any(), any());
+		}
+
+		@Test
 		@DisplayName("Reader cannot DELETE")
 		@Does("DELETE /restaurants/1 with a restaurants-reader token → 403, service never called")
 		void readerCannotDelete() throws Exception {
@@ -291,6 +305,18 @@ class SecurityConfigTest {
 					.andExpect(status().isOk());
 
 			verify(restaurantService).addRestaurant(any());
+		}
+
+		@Test
+		@DisplayName("Writer can PUT")
+		@Does("PUT /restaurants/42 with a restaurants-writer token → 200, service asked to update id 42")
+		void writerCanPut() throws Exception {
+			mockMvc.perform(put("/restaurants/42").with(tokenWithRole("restaurants-writer")).with(csrf())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(RESTAURANT_JSON))
+					.andExpect(status().isOk());
+
+			verify(restaurantService).updateRestaurant(eq("42"), any());
 		}
 
 		@Test
@@ -333,13 +359,13 @@ class SecurityConfigTest {
 
 		@Test
 		@DisplayName("Unmapped method is rejected after authentication")
-		@Does("PUT /restaurants/1 with a writer token → 405; without a token → 401 (anyRequest().authenticated())")
+		@Does("PATCH /restaurants/1 with a writer token → 405; without a token → 401 (anyRequest().authenticated())")
 		void unmappedMethodNeedsAuthentication() throws Exception {
-			mockMvc.perform(put("/restaurants/1").with(tokenWithRole("restaurants-writer")).with(csrf())
+			mockMvc.perform(patch("/restaurants/1").with(tokenWithRole("restaurants-writer")).with(csrf())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(RESTAURANT_JSON))
 					.andExpect(status().isMethodNotAllowed());
-			mockMvc.perform(put("/restaurants/1").with(csrf())
+			mockMvc.perform(patch("/restaurants/1").with(csrf())
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(RESTAURANT_JSON))
 					.andExpect(status().isUnauthorized());
@@ -376,12 +402,24 @@ class SecurityConfigTest {
 		}
 
 		@Test
+		@DisplayName("Preflight for an update is allowed")
+		@Does("OPTIONS /restaurants/42 from a listed origin asking PUT + Authorization → 200, origin echoed")
+		void preflightForPutIsAllowed() throws Exception {
+			mockMvc.perform(options("/restaurants/42")
+					.header(HttpHeaders.ORIGIN, "https://allowed.example")
+					.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+					.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization, Content-Type"))
+					.andExpect(status().isOk())
+					.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://allowed.example"));
+		}
+
+		@Test
 		@DisplayName("Preflight for a method that is not allowed is rejected")
-		@Does("OPTIONS /restaurants from a listed origin asking PUT → 403")
+		@Does("OPTIONS /restaurants from a listed origin asking PATCH → 403")
 		void preflightWithDisallowedMethodIsRejected() throws Exception {
 			mockMvc.perform(options("/restaurants")
 					.header(HttpHeaders.ORIGIN, "https://allowed.example")
-					.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT"))
+					.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH"))
 					.andExpect(status().isForbidden());
 		}
 

@@ -32,6 +32,17 @@ public class RestaurantService extends ABusinessService<Restaurant> {
 		return newRestaurant;
 	}
 
+	/**
+	 * Replaces the restaurant stored under the given id; an unknown id is a 404, never an insert.
+	 */
+	public Restaurant updateRestaurant(String id, Restaurant restaurant) {
+		logger.debug("Executing " + this.getClass().getName() + ".updateRestaurant(id, restaurant)");
+		// save() would insert a document for an unknown id: findById throws ResourceNotFoundException first
+		dao.findById(id);
+		restaurant.setId(id);
+		return dao.save(restaurant);
+	}
+
 	public void removeRestaurant(Restaurant restaurant) {
 		logger.debug("Executing " + this.getClass().getName() + ".removeRestaurant()");
 		dao.deleteById(restaurant.getId());

@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,6 +13,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -131,6 +133,38 @@ class RestaurantRESTServiceTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value("generated-id"))
 				.andExpect(jsonPath("$.name").value("Battipalo"));
+	}
+
+	@Test
+	@DisplayName("PUT /restaurants/{id} returns the updated restaurant")
+	@Does("PUT /restaurants/42 with id 'other' in the body → service asked to update id 42 with the sent fields, 200 with the stored restaurant")
+	void putReturnsUpdatedRestaurant() throws Exception {
+		when(restaurantService.updateRestaurant(eq("42"), any())).thenReturn(restaurant("42", "Battipalo"));
+
+		mockMvc.perform(put("/restaurants/42").with(writer()).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"id\":\"other\",\"name\":\"Battipalo\",\"address\":{\"city\":\"Lesa\"}}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value("42"))
+				.andExpect(jsonPath("$.name").value("Battipalo"));
+
+		ArgumentCaptor<Restaurant> captor = ArgumentCaptor.forClass(Restaurant.class);
+		verify(restaurantService).updateRestaurant(eq("42"), captor.capture());
+		assertEquals("Battipalo", captor.getValue().getName());
+		assertEquals("Lesa", captor.getValue().getAddress().getCity());
+	}
+
+	@Test
+	@DisplayName("PUT /restaurants/{unknown} returns 404")
+	@Does("Service throws ResourceNotFoundException → 404 {error: not_found}")
+	void putUnknownIsNotFound() throws Exception {
+		when(restaurantService.updateRestaurant(eq("no-such-id"), any())).thenThrow(new ResourceNotFoundException("no-such-id"));
+
+		mockMvc.perform(put("/restaurants/no-such-id").with(writer()).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Battipalo\",\"address\":{\"city\":\"Lesa\"}}"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.error").value("not_found"));
 	}
 
 	@Test

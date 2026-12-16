@@ -186,6 +186,7 @@ public class RestaurantRESTService {
 | GET | `/restaurants` | Returns the list of all restaurants |
 | GET | `/restaurants/{id}` | Returns a single restaurant identified by its ID |
 | POST | `/restaurants` | Adds a new restaurant to the database |
+| PUT | `/restaurants/{id}` | Replaces all the fields of an existing restaurant (404 if the ID is unknown) |
 | DELETE | `/restaurants/{id}` | Removes a restaurant from the database by its ID |
 
 As said in the introduction, the code for this application is based on:
@@ -543,8 +544,9 @@ the backend, MongoDB:
   The Keycloak users are `windfire-reader` (reader), `windfire-writer` (writer) and `windfire-norole` (no API role);
   override them with `WF_READER_USER`, `WF_WRITER_USER` and `WF_NOROLE_USER`.
 - **MongoDB round trip** - a restaurant with every field filled is created, read back field by field and found in the
-  list; a client-supplied `id` cannot overwrite it; an invalid body is rejected and not stored; a reader cannot delete
-  it; the writer deletes it and it is gone (404, not in the list); unknown ids answer 404 for GET and DELETE.
+  list; a client-supplied `id` cannot overwrite it; an invalid body is rejected and not stored; a reader cannot update
+  or delete it; the writer updates it, then deletes it and it is gone (404, not in the list); unknown ids answer 404
+  for GET, PUT and DELETE.
 - **CORS & Swagger** - allowed/unknown origin preflights; Swagger private on `prod`, public on `dev`.
 
 They are configured with `WF_*` environment variables (see the header of the script), whose defaults depend on the

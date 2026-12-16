@@ -12,6 +12,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,6 +84,20 @@ class RestaurantRESTServiceValidationTest {
 				.andExpect(content().string(not(containsString("javascript:alert(1)"))));
 
 		verify(restaurantService, never()).addRestaurant(any());
+	}
+
+	@Test
+	@DisplayName("Invalid PUT is rejected like an invalid POST")
+	@Does("PUT with website javascript:alert(1) → 400 validation_failed, fieldError 'website', service not called")
+	void putWithJavascriptWebsiteIsRejected() throws Exception {
+		mockMvc.perform(put("/restaurants/42").with(writer()).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(restaurantJson("42", "javascript:alert(1)")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("validation_failed"))
+				.andExpect(jsonPath("$.fieldErrors[0].field").value("website"));
+
+		verify(restaurantService, never()).updateRestaurant(any(), any());
 	}
 
 	@Test

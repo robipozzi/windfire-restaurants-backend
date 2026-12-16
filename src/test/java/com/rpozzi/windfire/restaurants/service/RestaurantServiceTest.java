@@ -1,7 +1,10 @@
 package com.rpozzi.windfire.restaurants.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -71,6 +74,29 @@ class RestaurantServiceTest {
 		when(dao.save(input)).thenReturn(stored);
 
 		assertSame(stored, service.addRestaurant(input));
+	}
+
+	@Test
+	@DisplayName("updateRestaurant saves under the given id")
+	@Does("service.updateRestaurant(\"42\", r with id \"other\") → dao.save(r with id 42); service returns the stored copy")
+	void update() {
+		Restaurant input = restaurant("other");
+		Restaurant stored = restaurant("42");
+		when(dao.findById("42")).thenReturn(restaurant("42"));
+		when(dao.save(input)).thenReturn(stored);
+
+		assertSame(stored, service.updateRestaurant("42", input));
+		assertEquals("42", input.getId());
+	}
+
+	@Test
+	@DisplayName("updateRestaurant never creates a restaurant")
+	@Does("dao.findById throws ResourceNotFoundException → propagated for the 404 handler, dao.save never called")
+	void updateNotFound() {
+		when(dao.findById("missing")).thenThrow(new ResourceNotFoundException("missing"));
+
+		assertThrows(ResourceNotFoundException.class, () -> service.updateRestaurant("missing", restaurant(null)));
+		verify(dao, never()).save(any());
 	}
 
 	@Test
